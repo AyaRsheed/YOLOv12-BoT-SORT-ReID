@@ -20,6 +20,8 @@ $py = "$venv\Scripts\python.exe"
     pycocotools==2.0.7 PyYAML==6.0.1 scipy==1.13.0 psutil==5.9.8 py-cpuinfo==9.0.0 huggingface-hub==0.23.2 safetensors==0.4.3
 # BoT-SORT/requirements.txt + README extras (cython_bbox, faiss-cpu, seaborn)
 & $uv pip install --python $py loguru scikit-image scikit-learn tqdm Pillow thop ninja tabulate lap motmetrics filterpy `
-    h5py matplotlib prettytable easydict yacs termcolor gdown faiss-cpu==1.8.0 seaborn pandas cython numpy==1.26.4
+    h5py matplotlib prettytable easydict yacs termcolor gdown faiss-cpu==1.8.0 seaborn pandas cython tensorboard numpy==1.26.4
 & $uv pip install --python $py cython_bbox imageio-ffmpeg numpy==1.26.4
-& $py -c "import torch, cv2, cython_bbox, lap, faiss; print('env OK  torch', torch.__version__, 'threads', torch.get_num_threads())"
+& $py -c "import torch, cv2, cython_bbox, lap, faiss, tensorboard; print('env OK  torch', torch.__version__, 'threads', torch.get_num_threads())"
+# the tracker itself imports (BoT-SORT always imports fast_reid, even without --with-reid)
+Push-Location F:\seminar\code\BoT-SORT; & $py -c "import sys; sys.path.append('.'); import tracker.mc_bot_sort; print('tracker import OK')"; Pop-Location
