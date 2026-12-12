@@ -43,28 +43,74 @@ Full tables, the competition submission and the conclusions: **[results.md](resu
 
 Not in git: datasets, weights, submission zip.
 
-## How to run it on the lab PC (Windows, CPU only, C: wiped every night)
-The repo code lives in `BoT-SORT/`. Weights: `BoT-SORT/yolov12/weights/v1/MOT_yolov12n.pt` and the ReID model
-`BoT-SORT/logs/sbs_S50/model_0016.pth`, which `predict_track3.py` downloads from Hugging Face.
+## How to run on the lab PC
+Windows PowerShell, CPU only. C: is wiped every night; F: (`F:\seminar`) survives. Paths:
+- Repo code: `F:\seminar\code\BoT-SORT`.
+- Detector weights: `yolov12\weights\v1\MOT_yolov12n.pt`.
+- ReID model: `logs\sbs_S50\model_0016.pth`.
+- Seminar scripts: `F:\seminar\code\seminar_tools`.
+- `setup_env.ps1` / `env.ps1`: `F:\seminar\`. Copies of both are in `scripts/`.
 
-1. Make a Python 3.11 environment and install the packages from the paper's README. On this PC, `numpy==1.26.4`
-   is needed (torch 2.2.2 fails with NumPy 2), plus `faiss-cpu==1.8.0`, `cython_bbox` and the CPU build of
-   torch 2.2.2.
-2. The paper's command on CPU, from `BoT-SORT/`. The input folder must contain `Test_imgs/<seq>/*.jpg` and
-   `TestLabels_FirstFrameOnly/<seq>.txt`:
-   ```
-   python tools/predict_track3.py --weights ./yolov12/weights/v1/MOT_yolov12n.pt --source <folder>/ \
-       --img-size 1600 --track_buffer 60 --device cpu --agnostic-nms --hide-labels-name --nosave \
-       --save_path_answer <out> --with-reid --fast-reid-config logs/sbs_S50/config.yaml \
-       --fast-reid-weights logs/sbs_S50/model_0016.pth
-   ```
-   The experiment is the same command without the last three ReID arguments.
-3. Measured speed on this PC: about 0.12 s per frame (640 px, no ReID), about 1.0 s per frame (1600 px, no ReID),
-   about 12.5 s per frame (1600 px + ReID).
+**1. Setup** (once per day, because the nightly wipe deletes the environment on C:)
+```powershell
+# only the first time: portable uv (installs Python + packages) into F:\seminar\tools
+curl.exe -L -o $env:TEMP\uv.zip https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip
+Expand-Archive $env:TEMP\uv.zip F:\seminar\tools\uv -Force
+# every day: Python 3.11 + torch 2.2.2 (CPU) + packages -> C:\sb_env (pins numpy==1.26.4, faiss-cpu==1.8.0)
+powershell -ExecutionPolicy Bypass -File F:\seminar\setup_env.ps1
+# in every new PowerShell: PATH + the $PY variable (= C:\sb_env\Scripts\python.exe)
+. F:\seminar\env.ps1
+```
+
+**2. Run on one test video** (here C_10). `predict_track3.py` expects `<folder>\Test_imgs\<seq>\*.jpg` and
+`<folder>\TestLabels_FirstFrameOnly\<seq>.txt`.
+```powershell
+New-Item -ItemType Directory -Force C:\bsb_data\test, C:\bsb_one\Test_imgs | Out-Null
+curl.exe -L -o C:\bsb_data\Test.zip https://zenodo.org/api/records/16299533/files/Test.zip/content   # 3.6 GB
+tar.exe -xf C:\bsb_data\Test.zip -C C:\bsb_data\test TestImages/C_10 TestLabels_FirstFrameOnly
+Move-Item C:\bsb_data\test\TestImages\C_10 C:\bsb_one\Test_imgs\
+Move-Item C:\bsb_data\test\TestLabels_FirstFrameOnly C:\bsb_one\
+cd F:\seminar\code\BoT-SORT
+# paper method (1600 px + ReID): about 12.5 s per frame on this CPU -> about 2.5 h for 750 frames
+& $PY tools/predict_track3.py --weights ./yolov12/weights/v1/MOT_yolov12n.pt --source C:/bsb_one/ `
+    --img-size 1600 --track_buffer 60 --device cpu --agnostic-nms --hide-labels-name --nosave `
+    --project C:/bsb_work/runs --save_path_answer C:/bsb_work/out_reid `
+    --with-reid --fast-reid-config logs/sbs_S50/config.yaml --fast-reid-weights logs/sbs_S50/model_0016.pth
+# experiment = the same command without the three ReID arguments (about 1 s per frame); write it to another folder:
+& $PY tools/predict_track3.py --weights ./yolov12/weights/v1/MOT_yolov12n.pt --source C:/bsb_one/ `
+    --img-size 1600 --track_buffer 60 --device cpu --agnostic-nms --hide-labels-name --nosave `
+    --project C:/bsb_work/runs --save_path_answer C:/bsb_work/out_noreid
+```
+The result is `C:\bsb_work\out_reid\C_10.txt`, in the submission format. The whole test set at 640 px without
+ReID (the Codabench submission) is `scripts/run_test_c640.ps1` followed by `scripts/make_submission_zip.ps1`.
+
+**3. Evaluate.** The test labels are hidden, so evaluation uses the training sequences with ground truth in
+`F:\seminar\code\data\MOT\track3_eval` (first 100 frames of BB1_01, C_06, T_04 + `gt\`).
+```powershell
+# a) reproduce the ReID on/off table from the saved results (takes seconds)
+cd F:\seminar\code\seminar_tools
+& $PY eval_trackeval.py --gt ..\data\MOT\track3_eval\gt --max-frame 100 --work C:\bsb_work\te `
+    --res A_ReID=..\BoT-SORT\submit\track3_eval\exp100_A_reid B_noReID=..\BoT-SORT\submit\track3_eval\exp100_B_noreid `
+    --seqs BB1_01 C_06
+# b) or track them again first (no ReID: about 5 min for 3 x 100 frames), then evaluate
+cd F:\seminar\code\BoT-SORT
+& $PY tools/predict_track3.py --weights ./yolov12/weights/v1/MOT_yolov12n.pt --source ../data/MOT/track3_eval/first100/ `
+    --img-size 1600 --track_buffer 60 --device cpu --agnostic-nms --hide-labels-name --nosave `
+    --project C:/bsb_work/runs --save_path_answer C:/bsb_work/check_noreid
+cd F:\seminar\code\seminar_tools
+& $PY eval_trackeval.py --gt ..\data\MOT\track3_eval\gt --max-frame 100 --work C:\bsb_work\te2 `
+    --res noReID=C:\bsb_work\check_noreid --seqs BB1_01 C_06 T_04
+```
+`eval_trackeval.py` prints HOTA, DetA, AssA, MOTA, IDF1, IDSW, FP and FN per sequence and overall
+(`--csv file.csv` saves the table).
+
+Measured speed on this PC: about 0.12 s per frame (640 px, no ReID), about 1.0 s per frame (1600 px, no ReID),
+about 12.5 s per frame (1600 px + ReID).
 
 ### Scripts (`scripts/`)
 | Script | What it did |
 |---|---|
+| `setup_env.ps1`, `env.ps1` | rebuild the Python environment on C: after the nightly wipe; set PATH and `$PY` |
 | `run_reid_ablation100.ps1` | the ReID on/off runs (first 100 frames) |
 | `eval_trackeval.py` | TrackEval evaluation (HOTA, DetA, AssA, MOTA, IDF1) |
 | `eval_mot.py` | py-motmetrics evaluation (300 / 750 frames) and per-frame event files |
